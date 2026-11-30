@@ -1,12 +1,12 @@
 # TinyHouse
 
-**A wavetable synth for the Ableton Move, inspired by Serum 2 and Vital, that plays your own Serum 2 and Vital presets.**
+**A wavetable synth for the Ableton Move, inspired by Serum 2 and Vital, that plays your own Serum 2, Serum 1 and Vital presets.**
 
-TinyHouse is a sound-generator module for [Schwung](https://github.com/charlesvestal/schwung) (the Move's open module host). You bring Serum 2 presets (or [Vital](https://vital.audio) ones: `.vital` files, loose or in a `.zip`, are imported the same way);
+TinyHouse is a sound-generator module for [Schwung](https://github.com/charlesvestal/schwung) (the Move's open module host). You bring Serum 2 presets, Serum 1 presets (`.fxp`) or [Vital](https://vital.audio) ones (`.vital` files, loose or in a `.zip`);
 TinyHouse converts them, and they play on the Move as native patches: polyphonic, with unison, filters, modulation, eight macros, a sample and granular
 oscillator, and a full effects rack.
 
-TinyHouse is its own engine on a small ARM box, not a copy of Serum or Vital: **expect an imported preset or pack to sound similar to, and clearly related to, the Serum 2
+TinyHouse is its own engine on a small ARM box, not a copy of Serum or Vital: **expect an imported preset or pack to sound similar to, and clearly related to, the Serum
 or Vital original, but not the same.** Some come out very close, some less so, and a bank will always have a few that miss. Some features are not built yet (see
 [What is supported](#what-is-supported)), and a preset that leans on one of them loses that part of its sound; the import report says which. The same goes for Vital presets: the engine emulates Vital's oscillators, envelopes, filters and effects loosely, not exactly, and a Vital preset is not level-matched, so set its volume by ear.
 
@@ -18,16 +18,17 @@ so set them by ear. Presets you import get better on their own as TinyHouse is u
 ## What you need
 
 - An Ableton Move running [Schwung](https://github.com/charlesvestal/schwung), with the TinyHouse module installed on it (see [Installing](#installing)).
-- Serum 2 presets (`.SerumPreset` files or a `.SerumPack`). Or Vital presets (`.vital` files, loose or zipped, or a `.vitalbank`; they carry their own wavetables and samples, so they need no other install). Nothing from Xfer or Vital Audio is included.
+- Serum 2 presets (`.SerumPreset` files or a `.SerumPack`) or Serum 1 presets (`.fxp` files; not `.fxb` banks). Or Vital presets (`.vital` files, loose or zipped, or a `.vitalbank`; they carry their own wavetables and samples, so they need no other install). Nothing from Xfer or Vital Audio is included.
 - Serum 2 installed on your computer, for any preset that uses Serum's own wavetables or samples (most factory presets do). Serum's installer puts those files in your
   `Documents\Xfer\Serum 2 Presets` folder, and TinyHouse reads them from there; the plugin itself does not have to run. Without that folder those oscillators are silent.
   Wavetables and samples stored inside the preset file itself are imported with it and need nothing from Serum 2.
+  Serum 1 presets use the Serum 1 wavetables and noises that Serum 2 installs, so they need that folder too.
 
 The browser import runs the converter inside the page, so it needs no Python on your computer, but the browser needs internet access (it loads the Python runtime from a CDN).
 
 ## The workflow
 
-1. **Bring a Serum 2 preset.** Drop a `.SerumPreset` (or a pack) on the remote UI's Import dialog. It is converted in your browser and stored on the Move.
+1. **Bring a preset.** Drop a `.SerumPreset` (or a pack), a Serum 1 `.fxp` or a `.vital` file on the remote UI's Import dialog. It is converted in your browser and stored on the Move.
 2. **Fine-tune it on the remote UI.** Every control is live in both directions with the Move: wavetables, samples, unison, filter curve, envelopes, effects.
 3. **Put the eight controls you care about on macros.** Right-click any knob and choose a macro. One macro can move as many controls as you like.
 4. **Jam on the Move.** Pick the sound, play, and work the macros and the performance pages. No computer is needed from here; the sound is saved with the slot and your set.
@@ -160,7 +161,7 @@ A preset using something in the second list still imports, with that part left o
 
 Read these before you rely on it for a gig. TinyHouse is an early release (0.9).
 
-- **It sounds similar to the Serum 2 or Vital original, not identical.** Levels, filters, effects and the stereo image are matched against Serum (and, for Vital presets, measured against Vital), but some presets land closer than others. Reverb tails run 1 to 3 dB quieter than Serum's and the wet signal builds up a little faster.
+- **It sounds similar to the Serum or Vital original, not identical.** Levels, filters, effects and the stereo image are matched against Serum (and, for Vital presets, measured against Vital), but some presets land closer than others. Reverb tails run 1 to 3 dB quieter than Serum's and the wet signal builds up a little faster.
 - **Every preset imports, but not every one sounds right yet.** Roughly one in four of Serum 2's factory presets use something listed under "Not carried yet" (a Filter FX that moves, Split bands, some Utils settings are the biggest groups) and import with that part left out. The import report says which, and an update that adds the feature fixes them on the Move.
 - **Heavy presets use a lot of CPU.** Measured on a Move over 720 installed presets, each held steady: the typical preset uses about a tenth of the Move's 2.9 ms audio block, the heaviest (Crescendo Bells) about 40 %, and about 40 presets have a block over half of it. One slot is fine; a set with several heavy slots can crackle, so use fewer of them or lighter presets. A dense granular preset is the most demanding thing it plays.
 - **The Move's wavetable list stops at 128 tables.** The WT1 to WT3 Table knobs list the first 128 tables of the library, or of the pack you pick with the WT Pack knob. A pack with more than 128 tables shows only its first 128 there.

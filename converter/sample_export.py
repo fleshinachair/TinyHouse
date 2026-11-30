@@ -410,10 +410,11 @@ def _noise_pot_hz(p: float) -> float:
     return 20.0 * 1000.0 ** (p / 127.0)
 
 
-def noise_standin(rel: str):
-    """(engine noise type, hp pot, lp pot, level gain in dB over White at the same oscillator volume) for a noise slot's sample, or None if the file is missing."""
-    if rel in _standin:
-        return _standin[rel]
+def noise_standin(rel: str, semitones: float = 0.0):
+    """(engine noise type, hp pot, lp pot, level gain in dB over White at the same oscillator volume) for a noise slot's sample, or None if the file is missing.
+    `semitones`: how far from its recorded pitch the slot plays the sample (Serum 1's noise Pitch knob), which moves its whole spectrum."""
+    if (rel, semitones) in _standin:
+        return _standin[(rel, semitones)]
     fp = find_sample(rel)
     res = None
     if fp:
@@ -422,7 +423,7 @@ def noise_standin(rel: str):
         n = min(len(x), 1 << 18)
         seg = x[:n]
         spec = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
-        f = np.fft.rfftfreq(len(seg), 1.0 / sr)
+        f = np.fft.rfftfreq(len(seg), 1.0 / sr) * 2.0 ** (semitones / 12.0)
         tot = spec.sum() + 1e-30
         frac = np.array([spec[(f >= lo) & (f < 2 * lo)].sum() for lo in _OCT_LO]) / tot
         rms_db = 10 * np.log10(float((x ** 2).mean()) + 1e-30)
@@ -446,9 +447,12 @@ def noise_standin(rel: str):
                     g = float((w * e).sum())
                     loss = float((w * (e - g) ** 2).sum())
                     if best is None or loss < best[0]:
-                        best = (loss, ty, hp, lp, g)
-        _, ty, hp, lp, g = best
+                        best = (loss, ty, hp, lp, g, m)
+        _, ty, hp, lp, g, m = best
+        if semitones:       # a moved spectrum can crowd into an octave or two, where counting octaves alike overshoots: never much louder than the sample itself
+            over = 10 * np.log10((10 ** ((m + g) / 10)).sum() / (10 ** (target / 10)).sum())
+            g -= max(0.0, float(over) - 3.0)
         res = (ty, hp, lp, g)
     if res is not None:
-        _standin[rel] = res
+        _standin[(rel, semitones)] = res
     return res

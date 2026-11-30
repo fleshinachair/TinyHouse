@@ -38,6 +38,10 @@ HERE = Path(__file__).resolve().parent
 EPOCH = 1                       # raise it to convert every kept preset again with the next update (a change the line tables cannot see)
 DATA_EXT = (".json", ".npz", ".npy")
 SKIP_DIRS = {"lib", "__pycache__", "licenses"}       # numpy (the Move's copy) and licence texts are not the converter's code
+# Files whose module-level code (imports, the reader's dataclasses) is left out of the "global" hash, and whose constants only their own lines see: they only run
+# for a Serum 1 (.fxp) preset, so neither can change any other preset, and adding them (0.9.21) did not make every kept preset convert again. Their functions
+# are lines like any other file's.
+GLOBAL_SKIP = ("s1reader/", "serum1_import.py")
 MAGIC = b"TDEP2"
 # Tracing every line is slow on the Move's Python 3.10 (a light preset 0.2 -> 1.7 s). A small function (SMALL code lines or fewer) called HOT times in one
 # conversion, or running LOOP lines in one call, is recorded whole from then on (any change in it counts) and no longer traced. Big functions are always
@@ -170,7 +174,8 @@ class Code:
             if SKIP_DIRS & set(rel.parts[:-1]) or rel.as_posix() == "conv_deps.py":
                 continue                                # numpy, licences, and this file (it runs around a conversion, not in it)
             self.files[str(f)] = _File(rel.as_posix(), f.read_text(encoding="utf-8"))
-        self._constants()
+        self.const_hash = self._constants(own=False)
+        self.const_hash_skip = self._constants(own=True)          # what the GLOBAL_SKIP files' own lines see: their constants too
         self.ids: dict[str, dict[int, int]] = {}         # filename -> physical line -> identity
         self.byid: dict[int, tuple[str, int]] = {}
         dup = set()
@@ -182,7 +187,8 @@ class Code:
                     owner = F.owner.get(ln, "<module>")
                     text = " ".join(F.logical[k])
                     seen[(owner, text)] = seen.get((owner, text), 0) + 1
-                    consts = sorted(self.const_hash[n] for n in F.names.get(k, ()) if n in self.const_hash)
+                    ch = self.const_hash_skip if F.rel.startswith(GLOBAL_SKIP) else self.const_hash
+                    consts = sorted(ch[n] for n in F.names.get(k, ()) if n in ch)
                     data = sorted(filter(None, (_data_hash(self.root, s.strip("\"'rbuRBU")) for s in F.strings.get(k, ()))))
                     cache[k] = (F.rel, owner, text, seen[(owner, text)], ",".join(consts), ",".join(data))
                 i = _h32(*cache[k], ln - F.first[k])      # each physical line of a statement: its place in it
@@ -217,10 +223,14 @@ class Code:
             self._whole[k] = _h32(*(ids[ln] for ln in range(span[0], span[1] + 1) if ln in ids))
         return self._whole[k]
 
-    def _constants(self) -> None:
-        """const_hash: NAME -> hash of every module-level assignment to that name (in any file), following the constants each definition uses."""
+    def _constants(self, own: bool) -> dict:
+        """NAME -> hash of every module-level assignment to that name (in any file), following the constants each definition uses. The GLOBAL_SKIP files'
+        constants are left out unless `own` (their lines' table): their names would otherwise reach into other files' lines (serum_params' PARAMS is not
+        deephouse2move's PARAMS, but a name is a name here) and change the record of every kept preset."""
         stmts: dict[str, list[tuple[str, set[str], list[str]]]] = {}
         for F in self.files.values():
+            if not own and F.rel.startswith(GLOBAL_SKIP):
+                continue
             for node in F.tree.body:
                 targets = []
                 if isinstance(node, ast.Assign):
@@ -248,12 +258,14 @@ class Code:
             memo[name] = hashlib.sha1("\n".join(sorted(parts)).encode()).hexdigest()[:12]
             return memo[name]
 
-        self.const_hash = {n: h(n) for n in stmts}
+        return {n: h(n) for n in stmts}
 
     def _global_text(self) -> str:
         """Module-level code that is neither a function nor a constant: imports, classes' own statements, top-level logic."""
         out = []
         for F in sorted(self.files.values(), key=lambda f: f.rel):
+            if F.rel.startswith(GLOBAL_SKIP):
+                continue
             for node in F.tree.body:
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     continue

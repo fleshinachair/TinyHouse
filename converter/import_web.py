@@ -83,6 +83,16 @@ _sent_samples: set[str] = set()
 MAX_NAME = 40
 
 
+def _s1():
+    """The Serum 1 (.fxp) importer, or None when this bundle has none (it is GPL-3.0-or-later like the Vital path: serum1_import.py, s1reader/). Imported here, not at the
+    top: a module-level import is part of every kept preset's record (conv_deps), and adding one would make every preset on every Move convert again."""
+    try:
+        import serum1_import
+        return serum1_import
+    except Exception:                                # pragma: no cover
+        return None
+
+
 def _work() -> Path:
     global _root
     if _root is None:
@@ -121,6 +131,8 @@ def _store(rel: str, data: bytes) -> None:
         (w / "presets" / (Path(rel).name[:-len(".SerumPreset")] + ".SerumPreset")).write_bytes(data)      # Pyodide's file system is case-sensitive and the globs below look for this spelling
     elif low.endswith(".vital"):
         (w / "presets" / (Path(rel).name[:-len(".vital")] + ".vital")).write_bytes(data)
+    elif low.endswith(".fxp") and _s1() is not None:     # a Serum 1 preset (another plugin's .fxp is refused at conversion, with its reason in the report)
+        (w / "presets" / (Path(rel).name[:-len(".fxp")] + ".fxp")).write_bytes(data)
     elif low.endswith(".wav"):
         for pre in ("s2 tables/", "tables/"):          # the path Serum stores starts under Tables; a folder pick adds its own prefix
             i = low.find("/" + pre)
@@ -147,7 +159,7 @@ def _store(rel: str, data: bytes) -> None:
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         dest.write_bytes(z.read(n))
                         continue
-                if nl.endswith((".serumpreset", ".vital", ".wav")):
+                if nl.endswith((".serumpreset", ".vital", ".wav", ".fxp")):
                     _store(n, z.read(n))
 
 
@@ -161,9 +173,9 @@ def pack_audio_json() -> str:
 
 
 def _preset_files() -> list[Path]:
-    """The presets added so far, Serum's and Vital's, by name."""
+    """The presets added so far, Serum's (2 and 1) and Vital's, by name."""
     d = _work() / "presets"
-    return sorted(list(d.glob("*.SerumPreset")) + list(d.glob("*.vital")), key=lambda p: (p.stem.lower(), p.suffix))
+    return sorted(list(d.glob("*.SerumPreset")) + list(d.glob("*.vital")) + list(d.glob("*.fxp")), key=lambda p: (p.stem.lower(), p.suffix))
 
 
 def add_files(files) -> int:
@@ -315,6 +327,100 @@ def _convert_vital(p: Path, name: str, r: dict, wt_out: Path, subdir: str) -> No
 AUX_KINDS = {"noise": "Samples", "ir": "Impulses"}       # the audio a conversion reads itself (a noise slot's spectrum, a reverb's impulse): kept beside the original
 
 
+def convert_any(p: Path, name: str, subdir: str, tables_dir: Path | None, pack: dict, wt_out: Path) -> dict:
+    """convert_one, or convert_one_serum1 for a Serum 1 preset (.fxp): what the page's import and the Move's convert-on-load call."""
+    return (convert_one_serum1 if p.suffix.lower() == ".fxp" else convert_one)(p, name, subdir, tables_dir, pack, wt_out)
+
+
+def _copy_around_audio(v):
+    """json.loads(json.dumps(v)), with the audio kept in a preset (lists of thousands of numbers) handed over as it is: writing it out as text and reading it
+    back took about 4 s of a large Serum 1 preset's 10 on the Move."""
+    audio: list = []
+
+    def strip(x):
+        if isinstance(x, dict):
+            return {k: strip(y) for k, y in x.items()}
+        if isinstance(x, (list, tuple)):
+            if len(x) >= 2048 and isinstance(x[0], float):
+                audio.append(x)
+                return {"\0audio": len(audio) - 1}
+            return [strip(y) for y in x]
+        return x
+
+    return json.loads(json.dumps(strip(v)), object_hook=lambda d: audio[d["\0audio"]] if "\0audio" in d else d)
+
+
+def _map_writing_tables_once(*args) -> dict:
+    """d2m.map_to_tablor, writing each wavetable kept in the preset once: it maps a preset again for every macro, and each mapping wrote the same tables anew
+    (3 s of a large preset on the Move). Kept outside deephouse2move: a changed line there would convert other presets again."""
+    write, written = d2m.write_embedded_table, {}
+
+    def once(data, wt_out, subdir):
+        key = (id(data), str(wt_out), subdir)
+        if key not in written:
+            written[key] = write(data, wt_out, subdir)
+        return written[key]
+
+    d2m.write_embedded_table = once
+    try:
+        return d2m.map_to_tablor(*args)
+    finally:
+        d2m.write_embedded_table = write
+
+
+def convert_one_serum1(p: Path, name: str, subdir: str, tables_dir: Path | None, pack: dict, wt_out: Path) -> dict:
+    """A Serum 1 preset (.fxp) -> its report entry, as convert_one does for a .SerumPreset: read into the tree a Serum 2 preset decodes to (serum1_import.py), then
+    the same conversion. A copy of convert_one rather than a branch inside it: any line added on convert_one's path changes the record (conv_deps) of every preset
+    kept on a Move, Serum 2 and Vital alike, and they would all convert again after the update."""
+    r = {"file": p.stem, "name": name, "json": None, "tier": "", "gaps": [], "approx": [], "not_carried": [], "missing_tables": [], "fx": [], "samples": [], "missing_samples": [], "error": "",
+         "src": f"{subdir}/{p.name}", "source": [f"{MOVE_SRC_ROOT}/{subdir}/{p.name}", p.as_posix()], "aux": [], "deps": None}
+    rec = CD.code().recorder() if RECORD_DEPS else None
+    quiet = rec.paused if rec else contextlib.nullcontext
+    try:
+        with rec or contextlib.nullcontext():
+            s1 = _s1()
+            if s1 is None:
+                raise RuntimeError("this bundle has no Serum 1 importer")
+            header, tree, s1_notes = s1.tree_from_fxp(p, p.stem)
+            with quiet():
+                needs = sample_needs(tree)
+                r["samples"] = list(needs)
+                r["missing_samples"] = [n["rel"] for n in needs if not _have_sample(n)]
+                for n in needs:
+                    root = AUX_KINDS.get(n["kind"])
+                    f = SE.find_sample(n["rel"]) if n["kind"] == "noise" else SE._real(SE._root(root) / n["rel"]) if root else None
+                    if f is not None and f.suffix == ".dec" and f.is_relative_to(SE._root(root)):
+                        r["aux"].append([f"{MOVE_SRC_ROOT}/{subdir}/audio/{root}/{f.relative_to(SE._root(root)).as_posix()}", f.as_posix()])
+            v = d2m.wrap_preset(d2m.physical(tree, header))
+            v["preset_name"] = name
+            v["serum2move"]["name"] = name
+            v = _copy_around_audio(v)
+            v["serum2move"]["noise"]["pitch_st"] = header.get("noisePitchSt", 0.0)      # Serum 1's noise Pitch knob: sample_export.noise_standin shifts the spectrum by it
+            if v["serum2move"]["noise"].get("click") and v["serum2move"]["noise"].get("sample"):
+                v["serum2move"]["noise"]["sample"]["pitch"] = v["serum2move"]["noise"]["pitch_st"]      # a click plays from the sample itself, tuned by the knob
+            m = _map_writing_tables_once(v, pack, tables_dir, wt_out, subdir)
+            m["notes"] += _level_law(m)
+            state = d2m.blob(m)
+            with quiet():
+                gaps, miss = _plain(m["critical"], m["notes"], m["fx"])
+                rule = [("Reverb" if x.startswith("Reverb") else "Width") + " set from Serum's settings by a general rule (not matched by ear)" for x in m["notes"] if x.startswith(("Reverb carried by rule", "Width carried by rule"))]
+                rule += ["Volume set by a general rule, not matched to Serum: adjust by ear" for x in m["notes"] if x.startswith("Volume set by a general rule")]
+                miss += [x for x in s1_notes if "not carried" in x]
+                rule += [x for x in s1_notes if "not carried" not in x]
+                r.update(tier=m["tier"], gaps=gaps, approx=_list(m["approx"]) + rule, not_carried=miss,
+                         missing_tables=_list(m["missing_tables"]), fx=sorted(set(m["fx"])))
+            r["json"] = preset_doc(name, state, r["src"])
+        if rec and r["json"]:
+            f = _work() / "deps" / (p.name + DEPS_EXT)
+            f.parent.mkdir(exist_ok=True)
+            f.write_bytes(rec.blob())
+            r["deps"] = [deps_path(subdir, p.name), f.as_posix()]
+    except Exception as e:
+        r["error"] = f"{type(e).__name__}: {e}"[:200]
+        r["json"] = None
+    return r
+
+
 def convert_one(p: Path, name: str, subdir: str, tables_dir: Path | None, pack: dict, wt_out: Path) -> dict:
     """One preset file -> its report entry with the preset file's text in "json". The page's import and the Move's convert-on-load (reconvert.py) both run this.
     Besides the preset it lists what to keep on the Move to convert it again later: "source" (the original) and "aux" (the noise and impulse audio it read),
@@ -401,7 +507,7 @@ def convert(bank: str = "Imports", only=None) -> dict:
         while name.lower() in used:
             name, n = f"{base[:MAX_NAME - 3]} {n}", n + 1
         used.add(name.lower())
-        out.append(convert_one(p, name, subdir, tables_dir if any(tables_dir.iterdir()) else None, pack, wt_out))
+        out.append(convert_any(p, name, subdir, tables_dir if any(tables_dir.iterdir()) else None, pack, wt_out))
     files = {}
     for f in sorted(wt_out.rglob("*")):
         if f.is_file():

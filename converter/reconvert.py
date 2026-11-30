@@ -90,17 +90,19 @@ def convert_kept(orig: Path, name: str, subdir: str) -> dict:
         SE.BROWSER_DIR = audio
     tables = WT_ROOT / subdir
     pack = {p.name.lower(): p for p in tables.rglob("*.wav")} if tables.is_dir() else {}
-    return W.convert_one(orig, name, subdir, tables if tables.is_dir() else None, pack, WT_ROOT)
+    return W.convert_any(orig, name, subdir, tables if tables.is_dir() else None, pack, WT_ROOT)
 
 
 def _drop_work() -> None:
-    """Remove import_web's scratch folder: a conversion makes one (th_import_* under the temp folder) and nothing else removes it, so each preset an update
-    reconverted used to leave one behind on the Move. (import_web.reset() does more: in the page's mode it also forgets the audio found for the bank.)"""
+    """Remove what a conversion leaves in the temp folder, which on the Move is on the small system partition and outlives a restart: import_web's scratch folder
+    (th_import_*) and the audio kept in a preset that was written out to be read back (sample_export.EMBED_DIR, which also holds what earlier releases left).
+    (import_web.reset() does more: in the page's mode it also forgets the audio found for the bank.)"""
     import shutil                                            # here, not at the top: a changed module-level line changes the converter's global hash and every kept record with it (conv_deps.py)
     w = W._root
     W._root = None
     if w is not None:
         shutil.rmtree(w, ignore_errors=True)
+    shutil.rmtree(SE.EMBED_DIR, ignore_errors=True)
 
 
 def reconvert(path: Path) -> dict:

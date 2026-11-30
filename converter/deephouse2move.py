@@ -2177,7 +2177,7 @@ def _map_to_tablor(wrapped: dict, pack, serum_tables, wt_out, subdir) -> dict:
         P["noise_level"] = pot_level(level_of(3, nz["level"]))
         P["noise_type"], kind = noise_type_for(nz.get("sample_name"))
         if kind:
-            standin = SE.noise_standin(nz["sample_name"])
+            standin = SE.noise_standin(nz["sample_name"], nz.get("pitch_st", 0.0))
             if standin:
                 # not noise: a noise with the sample's own octave spectrum and level stands in (sample_export.noise_standin)
                 P["noise_type"], P["noise_hp"], P["noise_lp"] = standin[0], standin[1], standin[2]

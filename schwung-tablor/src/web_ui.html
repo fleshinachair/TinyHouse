@@ -1941,7 +1941,7 @@ function buildBrowser() {
 }
 
 /* ---- import Serum 2 presets ------------------------------------------------
- * The preset browser's Import button. Presets (.SerumPreset, .vital), packs (.SerumPack, .vitalbank) or a folder of either are converted in the browser by the
+ * The preset browser's Import button. Presets (.SerumPreset, Serum 1's .fxp, .vital), packs (.SerumPack, .vitalbank) or a folder of either are converted in the browser by the
  * same Python the desktop converter is (Pyodide, in a worker; the bundle of its files is read from the module's folder on the Move), then
  * uploaded through the Move's own file manager into a bank: loose presets go to "Imports", a folder or pack to a bank of its own name.
  * Nothing is measured against Serum here, so reverb, width and loudness are the converter's laws, not fits; whatever the engine cannot
@@ -2004,8 +2004,8 @@ function cleanBank(s) {
 }
 
 /* ---- picking ---- */
-/* Serum 1 presets (.fxp) and banks (.fxb) are not Serum 2 presets: they are counted so the page can say so instead of quietly finding nothing */
-function noteOld(low, rel) { if (/\.(fxp|fxb)$/.test(low)) (IMP.old = IMP.old || {})[rel] = 1; }
+/* Serum 1 banks (.fxb) cannot be imported (Serum 1 presets, .fxp, can): they are counted so the page can say so instead of quietly finding nothing */
+function noteOld(low, rel) { if (/\.fxb$/.test(low)) (IMP.old = IMP.old || {})[rel] = 1; }
 function oldCount() { return Object.keys(IMP.old || {}).length; }
 function addPicks(list, asTables) {
   list.forEach(function (it) {
@@ -2013,7 +2013,7 @@ function addPicks(list, asTables) {
     noteOld(low, rel);
     if (asTables === "smp") { if (/\.(flac|wav|aif|aiff|ogg|mp3|sfz)$/.test(low)) IMP.smps.push({ file: it.file, rel: rel }); }
     else if (/\.wav$/.test(low)) (asTables ? IMP.tables : IMP.wavs).push({ file: it.file, rel: rel });
-    else if (!asTables && /\.(serumpreset|vital|serumpack|vitalbank|zip)$/.test(low)) IMP.presets.push({ file: it.file, rel: rel });
+    else if (!asTables && /\.(serumpreset|vital|fxp|serumpack|vitalbank|zip)$/.test(low)) IMP.presets.push({ file: it.file, rel: rel });
   });
   impSummary();
 }
@@ -2145,7 +2145,7 @@ async function classifyDir(dir, depth) {
 async function walkDir(dir, base, out) {
   for await (var e of dir.values()) {
     if (e.kind === "directory") await walkDir(e, base + e.name + "/", out);
-    else if (/\.(serumpreset|vital|serumpack|vitalbank|zip|wav|flac|aif|aiff|ogg|mp3|sfz)$/i.test(e.name)) out.push({ file: e, rel: base + e.name });
+    else if (/\.(serumpreset|vital|fxp|fxb|serumpack|vitalbank|zip|wav|flac|aif|aiff|ogg|mp3|sfz)$/i.test(e.name)) out.push({ file: e, rel: base + e.name });
   }
 }
 /* Read a classified folder into the same {file, rel} lists the folder input gives, so the matching below does not care which way they arrived. Only the folders Serum's
@@ -2256,7 +2256,7 @@ function onDrop(e) {
   }
 }
 
-function presetCount() { return IMP.presets.filter(function (p) { return /\.(serumpreset|vital)$/i.test(p.rel); }).length; }
+function presetCount() { return IMP.presets.filter(function (p) { return /\.(serumpreset|vital|fxp)$/i.test(p.rel); }).length; }
 function packCount() { return IMP.presets.length - presetCount(); }
 function impSummary() {
   if (!IMP.sumEl) return;
@@ -2266,7 +2266,7 @@ function impSummary() {
   if (k) parts.push(k + (k === 1 ? " pack" : " packs"));
   IMP.sumEl.textContent = (parts.length ? parts.join(" and ") + " chosen" : "Nothing chosen yet") + (w ? " · " + w + " wavetable files available" : "") + (IMP.smps.length ? " · " + IMP.smps.length + " sample files available" : "");
   var o = oldCount();
-  if (o) IMP.sumEl.textContent += " · " + o + " Serum 1 " + (o === 1 ? "file" : "files") + " (.fxp / .fxb) left out: only Serum 2 presets (.SerumPreset, .SerumPack) and Vital presets (.vital) and banks (.vitalbank) can be imported";
+  if (o) IMP.sumEl.textContent += " · " + o + " Serum 1 " + (o === 1 ? "bank" : "banks") + " (.fxb) left out: Serum 1 banks cannot be imported yet, only single Serum 1 presets (.fxp)";
   IMP.goEl.disabled = IMP.busy || !(n || k);
   var groups = IMP.bankEl ? importGroups() : [], own = (IMP.units || []).filter(function (u) { return u.on; });
   if (groups.length > 1) IMP.sumEl.textContent += " · each ticked bank goes into a bank of its own name (" + own.map(function (u) { return cleanBank(u.name); }).join(", ") + ")" +
@@ -2278,7 +2278,7 @@ function impSummary() {
     else if (first) {
       var segs = first.rel.split("/");
       if (segs.length > 1) nm = segs[0];
-      else if (!/\.(serumpreset|vital)$/i.test(first.rel) && k === 1 && !n) nm = first.rel.replace(/\.[^.]+$/, "");
+      else if (!/\.(serumpreset|vital|fxp)$/i.test(first.rel) && k === 1 && !n) nm = first.rel.replace(/\.[^.]+$/, "");
     }
     IMP.bankEl.value = cleanBank(nm);
   }
@@ -2656,7 +2656,7 @@ async function importInto(bank, presets) {
       impStatus("Reading presets… " + (i + 1) + " of " + queue.length, 2 + 8 * (i + 1) / queue.length);
     }
     var names = await impCall("names", {});
-    if (!names.length) throw new Error(oldCount() ? "No Serum 2 presets were found. The " + oldCount() + " .fxp/.fxb files chosen are Serum 1 presets, which cannot be imported: only Serum 2 presets (.SerumPreset), packs (.SerumPack) and Vital presets (.vital) and banks (.vitalbank) can." : "No presets were found in what was chosen.");
+    if (!names.length) throw new Error(oldCount() ? "No presets were found. The " + oldCount() + " .fxb files chosen are Serum 1 banks, which cannot be imported yet: Serum presets (.SerumPreset, .fxp), packs (.SerumPack) and Vital presets (.vital) and banks (.vitalbank) can." : "No presets were found in what was chosen.");
     IMP.smps = IMP.smps.filter(function (x) { return !x.packed; });          /* samples, multisamples and impulses the packs carry are looked for like the picked folders' */
     (await impCall("packaudio", {})).forEach(function (pa) {
       IMP.smps.push({ file: { pack: pa[1] }, rel: pa[0], packed: true, imp: /^impulses\//i.test(pa[0]) });
@@ -2874,8 +2874,8 @@ function impIsSmall(p, l) { return p.tier === "vital" ? impIsMinor(l) : impIsBod
 function impIsMinor(l) {
   return /^not carried: |^LFO \d|key tracking not carried|drive not carried|serial routing not carried|^filter \d mix [\d.]+ not carried|^amp envelope delay|random start phase|transpose quantize|^portamento|slope .* straight glide/.test(l);
 }
-/* A gap in the sound itself (an oscillator that is silent or plays the wrong table) as against an effect left out. */
-function impIsSound(l) { return /^SILENT|^Oscillator|^Sample not found|^Wavetable not found|oscillators are not imported|sample was not carried/.test(l); }
+/* A gap in the sound itself (an oscillator that is silent or plays the wrong table, a voice filter or warp replaced or left out) as against an effect left out. */
+function impIsSound(l) { return /^SILENT|^Oscillator|^Sample not found|^Wavetable not found|oscillators are not imported|sample was not carried|^filter[ \d]* model .+ unsupported|^wt\d warp .+ unsupported/.test(l); }
 function impSound(p) { return impLines(p).filter(impIsSound).length; }
 function impReport(bank, list, sent, failed, landed, existed, into) {      /* into: one bank's section of a several-bank report (runImport adds the button) */
   var body = into || IMP.bodyEl;
@@ -2897,7 +2897,7 @@ function impReport(bank, list, sent, failed, landed, existed, into) {      /* in
   var nSound = part.filter(function (p) { return impSound(p) > 0; }).length;
   if (whole.length) el("div", "rep-line", body, whole.length + (ok.length && ok.every(function (p) { return p.tier === "vital"; }) ? " imported with no notable gaps (their small details are listed in a closed group below)." : " imported with nothing left out."));
   var nVital = ok.filter(function (p) { return p.tier === "vital"; }).length;
-  if (part.length) el("div", "rep-line", body, nSound + " will sound different, an oscillator is silent or plays another wavetable (listed first, in amber). " + (part.length - nSound) + (nVital ? " only miss a detail, an effect or a modulation route: the sound should be close, not identical." : " only miss an effect: the sound is the same, with less of that effect."));
+  if (part.length) el("div", "rep-line", body, nSound + " will sound different: an oscillator is silent or plays another wavetable, or a filter or warp was replaced or left out (listed first, in amber). " + (part.length - nSound) + " only miss a detail, an effect or a modulation route: the sound should be close, not identical.");
   if (IMP.waiting) el("div", "rep-line", body, IMP.waiting + (IMP.waiting === 1 ? " preset that was" : " presets that were") + " left out " + (IMP.waiting === 1 ? "is" : "are") + " kept on the Move: after an update the module tries " + (IMP.waiting === 1 ? "it" : "them") + " again and adds any that now convert to this bank.");
   if (IMP.same) el("div", "rep-sub", body, IMP.same + " wavetable or sample file" + (IMP.same === 1 ? " was" : "s were") + " already on the Move, the same, and not sent again.");
   function group(title, arr, cls, fn) {
@@ -2940,12 +2940,13 @@ function impBuildForm() {
     b.addEventListener("click", function () { inp.click(); });
     return b;
   }
-  el("div", "imp-intro", body, "Bring Serum 2 or Vital presets into TinyHouse. Everything is converted here in the browser and stored on the Move.");
+  el("div", "imp-intro", body, "Bring Serum 2, Serum 1 or Vital presets into TinyHouse. Everything is converted here in the browser and stored on the Move.");
   el("div", "imp-note", body, "Vital presets (.vital) carry their own wavetables and samples, so they need nothing else. They are not level-matched: adjust the volume by ear. The engine is tuned mainly on Serum 2, so a Vital preset is an approximation and may sound different. The Vital converter is GPL-3.0-or-later code derived from Vital; its source is at github.com/fleshinachair/TinyHouse (converter/vital_import.py).");
+  el("div", "imp-note", body, "Serum 1 presets (.fxp) are read into the Serum 2 converter: choose your Serum 2 folder when asked, it holds Serum 1's wavetables and noises too. Tables and samples kept inside a preset come with it. Serum 1 banks (.fxb) cannot be imported yet. The Serum 1 reader is GPL-3.0-or-later code from serum2vital (github.com/btesser/serum2vital); TinyHouse's copy is in converter/s1reader.");
   el("div", "imp-h", body, "Import a preset file");
   var prow = el("div", "imp-row", body);
-  prow.appendChild(picker("Choose preset file(s)…", { multiple: "", accept: ".SerumPreset,.vital,.SerumPack,.vitalbank,.zip" }, function (l) { addPicks(l, false); }));
-  var drop = el("div", "imp-drop", body, "…or drop .SerumPreset or .vital files, packs (.SerumPack, .vitalbank) or folders here");
+  prow.appendChild(picker("Choose preset file(s)…", { multiple: "", accept: ".SerumPreset,.fxp,.vital,.SerumPack,.vitalbank,.zip" }, function (l) { addPicks(l, false); }));
+  var drop = el("div", "imp-drop", body, "…or drop .SerumPreset, .fxp or .vital files, packs (.SerumPack, .vitalbank) or folders here");
   drop.addEventListener("dragover", function (e) { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", function () { drop.classList.remove("over"); });
   drop.addEventListener("drop", function (e) { drop.classList.remove("over"); onDrop(e); });

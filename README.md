@@ -40,7 +40,7 @@ The browser import runs the converter inside the page, so it needs no Python on 
 
 ![The import dialog](docs/img/remote-import.png)
 
-- Choose or drop `.SerumPreset` files (or a `.SerumPack`), or Vital presets (`.vital`, or a `.vitalbank`, which gets a bank of its own named after the file: they carry their own wavetables and samples, so they need no folder; they are not level-matched, so set the volume by ear. The Vital converter is GPL-3.0-or-later, see [THIRD-PARTY.md](THIRD-PARTY.md)). If a preset uses a wavetable or sample that is not stored inside it (Serum's own tables, the audio of
+- Choose or drop `.SerumPreset` files (or a `.SerumPack`), Serum 1 presets (`.fxp`: read by [serum2vital](https://github.com/btesser/serum2vital)'s Serum 1 reader, GPL-3.0-or-later; a table or sample kept inside the preset comes with it), or Vital presets (`.vital`, or a `.vitalbank`, which gets a bank of its own named after the file: they carry their own wavetables and samples, so they need no folder; they are not level-matched, so set the volume by ear. The Vital converter is GPL-3.0-or-later, see [THIRD-PARTY.md](THIRD-PARTY.md)). If a preset uses a wavetable or sample that is not stored inside it (Serum's own tables, the audio of
   Sample oscillators, recorded noises), the import asks for your Serum 2 folder: drop `Documents\Xfer` on the dialog, press **Choose folder…**, or press **Import
   without them** to leave those oscillators silent. Only the files the presets use are copied to the Move.
 - **Chrome's "Upload N files to this site?" prompt** appears when you choose a folder. Nothing is uploaded: the page reads the folder in your browser and sends only
@@ -137,7 +137,7 @@ There are also **two FX buses**, each a full copy of the rack, with their own os
 ## What is supported
 
 **Carried across**
-- Serum 2 presets and packs (`.SerumPreset`, `.SerumPack`), and Vital presets and banks (`.vital`, `.vitalbank`).
+- Serum 2 presets and packs (`.SerumPreset`, `.SerumPack`), Serum 1 presets (`.fxp`), and Vital presets and banks (`.vital`, `.vitalbank`).
 - Three wavetable oscillators with unison to 16 voices, a sub and a noise oscillator; stepped or interpolated wavetable position; fixed-pitch and pitch-envelope oscillators.
 - Warps: bend, PWM, sync, even/odd, the filter warps, and FM, phase-distortion, ring-mod and AM warps driven by the Sub or another oscillator (two per oscillator), with LFO and envelope routes into their amounts.
 - Sample and multisample oscillators (from your Samples folders), and the **granular oscillator** (density, length, scan, start, loops, scan range, tempo and BPM modes, random settings, unison).
@@ -152,7 +152,7 @@ There are also **two FX buses**, each a full copy of the rack, with their own os
 - The Bode frequency shifter: a preset whose only unsupported effect is a Bode imports without it and the report says so.
 - In Split and SplitMS branches, only the Distortion, Chorus / Flanger / Phaser (Distortion only for SplitMS), EQ and band reverbs are carried; a HyperD, Delay,
   Comp or Bode in a branch, and an EQ ahead of the distortion, are not.
-- Serum 1 presets (Serum 2 only).
+- Serum 1 banks (`.fxb`); in Serum 1 presets, the Note-on Alt and Fixed modulation sources, and routes into another route's amount.
 
 A preset using something in the second list still imports, with that part left out, and the report says which.
 
@@ -165,7 +165,7 @@ Read these before you rely on it for a gig. TinyHouse is an early release (0.9).
 - **Heavy presets use a lot of CPU.** Measured on a Move over 720 installed presets, each held steady: the typical preset uses about a tenth of the Move's 2.9 ms audio block, the heaviest (Crescendo Bells) about 40 %, and about 40 presets have a block over half of it. One slot is fine; a set with several heavy slots can crackle, so use fewer of them or lighter presets. A dense granular preset is the most demanding thing it plays.
 - **The Move's wavetable list stops at 128 tables.** The WT1 to WT3 Table knobs list the first 128 tables of the library, or of the pack you pick with the WT Pack knob. A pack with more than 128 tables shows only its first 128 there.
 - **Macros: eight per slot, and the mapping is yours to keep tidy.** Assigning a macro never changes the sound, but if you move a control by hand afterwards the knob and the control drift apart until you press **Match knob**.
-- **You need your own Serum 2 files.** Nothing from Xfer or the preset authors is in this repository, and Serum 1 presets are not supported.
+- **You need your own Serum 2 files.** Nothing from Xfer or the preset authors is in this repository. Serum 1 presets (`.fxp`) import through the Serum 2 converter and use the Serum 1 wavetables and noises that Serum 2 installs, so choose your Serum 2 folder when the import asks; they are less tested than Serum 2 presets and were not compared with Serum 1 by ear or measurement.
 
 ## Installing
 
@@ -226,7 +226,7 @@ used to develop it), the translation rules and the roadmap are in [docs/DEVELOPM
 ## Licences and what is not here
 
 The engine is a fork of [Tablor](https://github.com/athousanddetails/schwung-tablor), itself a port of FigBug's [Wavetable](https://github.com/FigBug/Wavetable),
-under BSD-3-Clause (see `schwung-tablor/LICENSE`). The rest of TinyHouse (the converter, the remote page, the scripts and the docs) is also BSD-3-Clause: see [LICENSE](LICENSE), **except the Vital import** (`converter/vital_*.py`), which is derived from [Vital](https://github.com/mtytel/vital) and is GPL-3.0-or-later: see [THIRD-PARTY.md](THIRD-PARTY.md) and [LICENSE-GPL-3.0](LICENSE-GPL-3.0). Parts of the engine are also ports of Vital's algorithms, so the **built engine (`dsp.so`) in a release is GPL-3.0-or-later as a whole**; the source files keep their own licences.
+under BSD-3-Clause (see `schwung-tablor/LICENSE`). The rest of TinyHouse (the converter, the remote page, the scripts and the docs) is also BSD-3-Clause: see [LICENSE](LICENSE), **except the Vital import** (`converter/vital_*.py`), which is derived from [Vital](https://github.com/mtytel/vital), **and the Serum 1 import** (`converter/serum1_import.py`, and `converter/s1reader/` from [serum2vital](https://github.com/btesser/serum2vital)), which are GPL-3.0-or-later: see [THIRD-PARTY.md](THIRD-PARTY.md) and [LICENSE-GPL-3.0](LICENSE-GPL-3.0). Parts of the engine are also ports of Vital's algorithms, so the **built engine (`dsp.so`) in a release is GPL-3.0-or-later as a whole**; the source files keep their own licences.
 
 This repository contains **no Serum presets, packs, wavetables, samples or renders**, and no presets converted from them: those belong to Xfer and the preset
 authors. You convert your own. Check a pack's licence before sharing presets you converted from it. No Serum code or data is included: the Serum import is tuned to

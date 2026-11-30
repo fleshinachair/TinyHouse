@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.22
+
+**Importing is faster, shows when it is stuck, and has a Report bug button.** Restart the Move after updating. Presets and sound are unchanged, and nothing is converted again after this update.
+
+- **Faster.** Converting in the browser takes about half as long for Serum 1 presets (30 of them: 16 s before, 8 s now) and about a fifth as long for Serum 2 presets (36 factory presets: 24 s before, 5 s now). These are conversion times on one PC; sending to the Move comes on top. The presets come out the same. Since 0.9.14 the page had been noting which parts of the converter each preset went through, and the Move could not use those notes, so the page no longer makes them. The Move still makes its own when it upgrades a preset.
+- **No endless progress bar.** An import was reported to stop with the progress bar unfinished, needing a restart. The cause is not known. Now requests to the Move and conversion steps have time limits, so a step that never answers ends with a message; the page says when nothing has moved for 90 seconds; and you can run the import again. When the Move gives no answer at all while sending (a Wi-Fi drop, or `move.local` not being found), the page now keeps trying for about a minute instead of giving up after a few seconds and losing the conversion.
+- **Report bug.** A new button in the preset browser and the import dialog puts the page's own log, and TinyHouse's lines from the end of the Move's debug log, into a GitHub issue. You read it and submit it yourself; the page sends nothing on its own. Issues are public and the logs hold preset and file names. Inside the manager's panel the button gives you a link to copy; in the popped-out window it opens the issue. The report also says whether you opened the Move by `move.local`, an IP address or another name.
+
 ## 0.9.21
 
 **After updating, expect the "Upgrade" message.** Restart the Move. Presets you imported through the Remote UI are then checked in the background. If you choose one that is still waiting, the header reads "Upgrade v0.9.21" until it is done, then shows its name again. Serum 2 presets that use a noise sample are converted again, because the code that handles noise changed; their sound should not change. Most others are only checked. A large library takes a while.

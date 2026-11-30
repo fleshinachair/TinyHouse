@@ -57,12 +57,16 @@ The browser import runs the converter inside the page, so it needs no Python on 
 
 Your presets go nowhere but your Move: the converter runs inside the browser page (which downloads the Python runtime it uses from a public CDN the first time).
 
+**If something goes wrong**, press **Report bug** (in the preset browser or the import dialog). It puts the page's log and TinyHouse's lines from the Move's debug
+log into a GitHub issue that you read and submit yourself; the page sends nothing on its own. Issues are public and the logs hold preset and file names.
+If an import stops with "no answer from the Move", your computer may be losing the name `move.local`: open the manager by the Move's IP address instead.
+
 ### Updates improve your presets
 
-Each preset you import keeps its original Serum or Vital file on the Move (in `UserLibrary/TinyHouse Sources/<bank>`), with a note of which parts of the converter
-it went through. When an update brings a better converter, the Move converts again the presets that update can change, in the background at low priority, and leaves
-the rest as they are. A preset that has not been done yet when you choose it is converted at once (the header reads "Upgrade v..." for a moment). Nothing needs
-your computer or the remote UI, and you can play meanwhile.
+Each preset you import keeps its original Serum or Vital file on the Move (in `UserLibrary/TinyHouse Sources/<bank>`). When an update brings a better converter,
+the Move converts those presets again, in the background at low priority. As it does so it notes which parts of the converter each one went through, so later
+updates leave alone the presets they cannot change. A preset that has not been done yet when you choose it is converted at once (the header reads "Upgrade v..."
+for a moment). Nothing needs your computer or the remote UI, and you can play meanwhile.
 
 Presets imported before version 0.9.13 kept no original, so they cannot be upgraded: import them once more through the remote UI, with the same bank name (the
 wavetables and samples already on the Move are reused). The remote UI shows how many there are, and the Move's header reminds you once after an update.
@@ -210,7 +214,7 @@ Everything goes to the Move's `/data` partition, visible in Schwung's file manag
 Importing only *reads* your Serum files; nothing in your Serum folders changes. For each preset, the wavetables and samples it uses are converted and sent to the
 bank's own folders, next to the preset's `.json`, which names them by full path.
 
-- A file is sent only if it is not already there (same size and same start, middle and end), so re-importing a pack is quick. A preset with the same name in the same bank is replaced.
+- A file is sent only if it is not already there (same size and same start, middle and end), so re-importing a pack does not send its big files again (every preset is still converted again). A preset with the same name in the same bank is replaced.
 - Each bank keeps its **own copy** of what it uses, even when another bank uses the same table. That costs disk space but a bank can be deleted on its own.
 - Nothing is deleted automatically. **Delete bank** (remote UI) removes the bank's presets and its `Wavetables/<bank>` and `Samples/<bank>` folders, keeps a folder
   another bank still uses, and never removes the wavetable packs that come with the module (`Factory`, `Adventure Kid`, `Neu KatalYst`).

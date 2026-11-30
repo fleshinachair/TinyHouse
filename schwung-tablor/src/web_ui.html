@@ -294,6 +294,19 @@ canvas.gr.drag{cursor:crosshair}
   background:var(--panel); border:1px solid var(--line2); border-radius:8px; box-shadow:0 18px 60px rgba(0,0,0,.75); overflow:hidden;
 }
 #imp.on{display:flex}
+#imp .imp-head .bug,#rep .imp-head .x{background:none; border:0; color:var(--dim); cursor:pointer; font:inherit}
+#imp .imp-head .bug{font-size:11px; margin-left:auto; margin-right:12px}
+#imp .imp-head .bug:hover{color:var(--g)}
+#rep{display:none; position:fixed; z-index:40; left:50%; top:48px; transform:translateX(-50%); width:min(640px,calc(100vw - 24px)); max-height:calc(100vh - 72px); flex-direction:column; background:var(--panel); border:1px solid var(--line2); border-radius:8px; box-shadow:0 18px 60px rgba(0,0,0,.75); overflow:hidden}
+#rep.on{display:flex}
+#rep .imp-head{display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); color:var(--hi); letter-spacing:.16em; text-transform:uppercase; font-size:11px}
+#rep .imp-head .x{font-size:16px}
+#rep .rep-body{padding:14px 16px 18px; overflow:auto; flex:1 1 auto; min-height:0; font-size:12px; color:var(--txt)}
+#rep textarea{width:100%; box-sizing:border-box; background:#0a0c0d; border:1px solid var(--line2); border-radius:4px; color:var(--hi); font:inherit; font-size:11px; padding:8px; margin:4px 0 10px; resize:vertical}
+#rep .rep-note{color:var(--faint); font-size:11px; margin:6px 0}
+#rep .rep-row{display:flex; gap:8px; flex-wrap:wrap; align-items:center}
+#rep .rep-row button,#rep .rep-row a{background:#0c0e0f; border:1px solid var(--line2); border-radius:4px; color:var(--txt); font:inherit; font-size:12px; cursor:pointer; padding:7px 14px; text-decoration:none}
+#rep .rep-row button:hover,#rep .rep-row a:hover{color:var(--g); border-color:var(--g2)}
 #imp .imp-head{display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); color:var(--hi); letter-spacing:.16em; text-transform:uppercase; font-size:11px}
 #imp .imp-head .x{background:none; border:0; color:var(--dim); font-size:16px; cursor:pointer}
 #imp .imp-body{padding:14px 16px 18px; overflow:auto; flex:1 1 auto; min-height:0}
@@ -337,6 +350,7 @@ canvas.gr.drag{cursor:crosshair}
   <div id="oldnote"></div>
   <div id="browser"></div>
   <div id="imp"></div>
+  <div id="rep"></div>
   <div id="tabs"></div>
   <div id="osc" class="grid g3"></div>
   <div id="pages"></div>
@@ -364,7 +378,9 @@ self.onmessage = async function (e) {
       say(id, "Loading numpy…");
       await py.loadPackage(["numpy", "zstandard"]);
       py.FS.writeFile("/b.zip", new Uint8Array(m.bundle));
-      py.runPython("import zipfile, sys\nzipfile.ZipFile('/b.zip').extractall('/imp')\nsys.path.insert(0, '/imp')\nimport import_web");
+      /* No record of each conversion's path through the converter (conv_deps.py) here: the Move cannot use one made by this Python, and recording
+       * makes converting several times slower. The Move records its own when it converts a preset again after an update. */
+      py.runPython("import zipfile, sys\nzipfile.ZipFile('/b.zip').extractall('/imp')\nsys.path.insert(0, '/imp')\nimport import_web\nimport_web.RECORD_DEPS = False");
       py.FS.mkdirTree("/in");
     } else if (m.cmd === "add") {
       for (var i = 0; i < m.files.length; i++) {
@@ -1925,6 +1941,7 @@ function buildBrowser() {
   brSearch.placeholder = "Search every bank…";
   var imp = el("button", "imp", head, "＋ Import"); imp.title = "Import Serum 2 or Vital presets"; imp.addEventListener("click", function () { openImport(true); });
   var del = delBtn = el("button", "imp", head, "Delete bank"); del.title = "Delete the bank shown on the left, with its wavetables and samples"; del.addEventListener("click", function () { deleteBank(); });
+  var bug = el("button", "imp", head, "Report bug"); bug.title = "Report a problem on TinyHouse's GitHub, with the logs"; bug.addEventListener("click", openReport);
   var x = el("button", "x", head, "✕"); x.title = "Close (Esc)";
   x.addEventListener("click", function () { openBrowser(false); });
   brBanks =el("div", "banks", brEl); brList = el("div", "list", brEl);
@@ -1940,6 +1957,204 @@ function buildBrowser() {
   });
 }
 
+/* ---- limits, the log, and Report a problem ----------------------------------
+ * A request the Move never answers, or a step that never ends, must finish in an error and not in a progress bar that stays where it is. What an import
+ * does is written to a log kept in this browser (it survives a reload), and Report bug puts it, with the end of the Move's own log, into a GitHub issue
+ * that the person reads and submits themselves: the page holds no token and sends nothing on its own. */
+var LOG_KEY = "th_log", RUN_KEY = "th_running", LOG_MAX = 400, STALL_S = 90;
+var ISSUES = "https://github.com/fleshinachair/TinyHouse/issues/new";
+var logMem = [];
+function logRead() {
+  try { var a = JSON.parse(localStorage.getItem(LOG_KEY) || "[]"); if (Array.isArray(a)) return a; } catch (e) {}
+  return logMem;
+}
+/* collapse: a status that differs from the line before only in its numbers replaces it, so a long run does not push its own beginning out. */
+function thLog(msg, collapse) {
+  var a = logRead(), line = new Date().toISOString().slice(5, 19).replace("T", " ") + (collapse ? "   " : " * ") + String(msg).slice(0, 300);
+  function shape(s) { return s.slice(14).replace(/\d+/g, "#"); }
+  if (collapse && a.length && shape(a[a.length - 1]) === shape(line)) a[a.length - 1] = line; else a.push(line);
+  if (a.length > LOG_MAX) a.splice(0, a.length - LOG_MAX);
+  logMem = a;
+  try { localStorage.setItem(LOG_KEY, JSON.stringify(a)); } catch (e) {}
+}
+window.addEventListener("error", function (e) { thLog("page error: " + e.message + " (line " + e.lineno + ")"); });
+window.addEventListener("unhandledrejection", function (e) { thLog("page error: " + (e.reason && e.reason.message || e.reason)); });
+thLog("page opened");
+try { var ran = Number(localStorage.getItem(RUN_KEY)); if (ran) thLog("an import had not finished when this page opened (its last step was " + Math.round((Date.now() - ran) / 1000) + " s before)"); } catch (e) {}
+
+/* fetch with a limit, which covers reading the answer too (the abort is left armed; after a finished request it does nothing). */
+async function tfetch(url, opts, secs) {
+  var c = new AbortController(), o = Object.assign({ credentials: "same-origin" }, opts, { signal: c.signal });
+  setTimeout(function () { c.abort(); }, secs * 1000);
+  try { return await fetch(url, o); }
+  catch (e) {
+    if (!c.signal.aborted) throw e;
+    var x = new Error("no answer from the Move after " + secs + " s"); x.timedOut = true; throw x;
+  }
+}
+function within(promise, secs, what) {
+  var t;
+  return Promise.race([promise, new Promise(function (_, rej) { t = setTimeout(function () { rej(new Error(what + " did not finish in " + secs + " s")); }, secs * 1000); })])
+    .finally(function () { clearTimeout(t); });
+}
+/* A request that gets no answer at all (fetch itself fails: the network, or the Move's name, drops out for a moment) is tried again for about a
+ * minute: giving up there throws away everything converted so far. One that is refused, or runs out its own time limit, is tried three times. */
+var RETRY_SECS = 60;
+async function tryRemote(label, fn) {
+  var t0 = Date.now(), said = false;
+  for (var n = 1; ; n++) {
+    try {
+      var v = await fn();
+      if (said) IMP.statEl.textContent = IMP.lastStatus;
+      return v;
+    } catch (e) {
+      var gone = e instanceof TypeError, secs = Math.round((Date.now() - t0) / 1000);
+      var again = gone ? secs < RETRY_SECS : n < 3;
+      thLog(label + ": " + e.message + (again ? " (trying again, " + secs + " s so far)" : " (gave up after " + secs + " s)"), again);
+      if (!again) {
+        if (!gone) throw e;
+        var x = new Error("no answer from the Move for " + secs + " s (" + e.message + ")"); x.gone = true; throw x;
+      }
+      if (gone && IMP.running) { said = true; IMP.statEl.textContent = "The Move is not answering, trying again… " + secs + " s"; }
+      await sleep(Math.min(500 * n, 5000));
+    }
+  }
+}
+
+/* While an import runs: remember it is running, and say so when nothing has moved for a while (never while it waits for the person). */
+function impBeat() {
+  IMP.beat = Date.now();
+  if (IMP.stallEl) { IMP.stallEl.remove(); IMP.stallEl = null; }
+  if (IMP.running) { try { localStorage.setItem(RUN_KEY, String(IMP.beat)); } catch (e) {} }
+}
+function impWatch(on) {
+  clearInterval(IMP.watch);
+  IMP.running = on;            /* not IMP.busy: the report is written after the run, and its status is not part of it */
+  if (!on) {
+    if (IMP.stallEl) { IMP.stallEl.remove(); IMP.stallEl = null; }
+    try { localStorage.removeItem(RUN_KEY); } catch (e) {}
+    return;
+  }
+  impBeat();
+  IMP.watch = setInterval(function () {
+    var quiet = Math.round((Date.now() - IMP.beat) / 1000);
+    if (IMP.asking || quiet < STALL_S) return;
+    if (!IMP.stallEl) { thLog("no progress for " + quiet + " s at: " + IMP.lastStatus); IMP.stallEl = el("div", "rep-warn", IMP.bodyEl); }
+    IMP.stallEl.textContent = "No progress for " + quiet + " s. A very large preset or a slow connection can do this, and a step that never ends is given up on. If it does not move, press Report bug above.";
+  }, 5000);
+}
+
+/* The end of a file on the Move (the manager's download honours Range: the debug log is far too big to read whole). null when it is not there. */
+async function tailOf(path, bytes) {
+  var url = "/files/download?path=" + encodeURIComponent(path);
+  var h = await tfetch(url, { method: "HEAD", cache: "no-store" }, 20);
+  if (!h.ok) return null;
+  var len = Number(h.headers.get("Content-Length")) || 0;
+  if (!len) return "";
+  var r = await tfetch(url, len > bytes ? { cache: "no-store", headers: { "Range": "bytes=" + (len - bytes) + "-" + (len - 1) } } : { cache: "no-store" }, 30);
+  if (!r.ok || (len > bytes && r.status !== 206)) { if (r.body && r.body.cancel) r.body.cancel(); return null; }
+  return r.text();
+}
+/* Only TinyHouse's own lines and crashes: the log also holds other modules' business. The lines every page load writes are left out. */
+async function moveLog() {
+  var out = [], dir = "/data/UserData/schwung/";
+  try {
+    var on = await tfetch("/files/download?path=" + encodeURIComponent(dir + "debug_log_on"), { method: "HEAD", cache: "no-store" }, 20);
+    var text = await tailOf(dir + "debug.log", 2000000);
+    out.push("-- debug.log" + (on.ok ? "" : " (Schwung's debug logging is off: these lines may be old)") + " --");
+    if (text === null) out.push("not available");
+    else out = out.concat(text.split("\n").filter(function (l) {
+      return /tinyhouse:|(ERROR|WARN).*tinyhouse|\bCRASH\b|SIGSEGV|SIGABRT/i.test(l) && !/ui_hierarchy read|state read|chain_params read|applied preset|component_type|Screen reader|D-Bus/.test(l);
+    }).slice(-40));
+    if (out.length === 1) out.push("no TinyHouse messages, warnings or crashes in its last 2 MB");
+    var mgr = await tailOf(dir + "schwung-manager.log", 100000);
+    var bad = (mgr || "").split("\n").filter(function (l) { return /level=(ERROR|WARN)/.test(l) && !/\bmodule=(?!tinyhouse\b)/.test(l); }).slice(-10);
+    if (bad.length) out = out.concat(["-- schwung-manager.log, errors --"], bad);
+  } catch (e) { out.push("The Move's log could not be read: " + e.message); }
+  return out;
+}
+async function moduleVersion() {
+  try {
+    var r = await tfetch("module.json", { cache: "no-store" }, 20).catch(function () { return { ok: false }; });
+    if (!r.ok) r = await tfetch("/files/download?path=" + encodeURIComponent(MOVE_BUNDLE.replace(/[^\/]*$/, "module.json")), { cache: "no-store" }, 20);
+    return (await r.json()).version || "unknown";
+  } catch (e) { return "unknown"; }
+}
+
+var REP = { box: null, what: null, text: null, link: null, seq: 0, version: "", move: [] };
+function fence(lines) { return "```\n" + lines.join("\n").replace(/```/g, "'''") + "\n```"; }
+function repInfo() {
+  var n = PS.banks.reduce(function (s, b) { return s + b.p.length; }, 0);
+  /* how the Move is addressed (a name that stops resolving looks like a Move that stops answering), without a private name or address in a public issue */
+  var h = location.hostname, how = h === "move.local" ? h : /^[\d.]+$|:/.test(h) ? "an IP address" : "another name";
+  return ["TinyHouse " + REP.version, "Browser: " + navigator.userAgent, "Move opened by: " + how, "Library: " + PS.banks.length + " banks, " + n + " presets"];
+}
+function repFull() {
+  return repInfo().join("\n") + "\n\nPage log:\n" + fence(logRead()) + "\n\nMove log:\n" + fence(REP.move);
+}
+/* The new-issue address with the end of both logs in it: GitHub refuses very long addresses, so the newest lines are kept up to a size. */
+function repUrl() {
+  var what = REP.what.value.trim().slice(0, 1000);
+  var title = (what.split("\n")[0] || "Problem report (TinyHouse " + REP.version + ")").replace(/@/g, "").slice(0, 80);
+  function newest(lines, room) {
+    var kept = [], used = 0;
+    for (var i = lines.length - 1; i >= 0; i--) { used += encodeURIComponent(lines[i] + "\n").length; if (used > room) break; kept.unshift(lines[i]); }
+    return kept;
+  }
+  var mv = newest(REP.move, 2000), pg = newest(logRead(), 3500);
+  var body = (what || "(what happened?)") + "\n\n" + repInfo().join("\n") + "\n\nPage log (newest lines):\n" + fence(pg) + "\n\nMove log (newest lines):\n" + fence(mv);
+  return ISSUES + "?title=" + encodeURIComponent(title) + "&body=" + encodeURIComponent(body);
+}
+/* No clipboard API here (the Move's pages are plain http), so the old way: a selected text box. */
+function copyText(text, button) {
+  var t = el("textarea", null, REP.box); t.value = text; t.select();
+  var ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) {}
+  t.remove();
+  var was = button.textContent;
+  button.textContent = ok ? "Copied" : "Could not copy";
+  setTimeout(function () { button.textContent = was; }, 2500);
+}
+async function openReport() {
+  var seq = ++REP.seq;
+  openBrowser(false);
+  REP.box.classList.add("on");
+  REP.text.value = "Reading the logs…";
+  var got = await Promise.all([moduleVersion(), moveLog()]);
+  if (seq !== REP.seq) return;
+  REP.version = got[0]; REP.move = got[1];
+  REP.text.value = repFull();
+  if (REP.link) REP.link.href = repUrl();
+}
+function buildReport() {
+  REP.box = document.getElementById("rep");
+  var head = el("div", "imp-head", REP.box);
+  el("span", null, head, "Report a problem");
+  var x = el("button", "x", head, "✕"); x.title = "Close (Esc)";
+  function close() { REP.seq++; REP.box.classList.remove("on"); }
+  x.addEventListener("click", close);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+  var body = el("div", "rep-body", REP.box);
+  el("div", null, body, "What happened?");
+  REP.what = el("textarea", null, body); REP.what.rows = 3; REP.what.placeholder = "e.g. Importing a pack of 100 presets stopped at “Converting 30 of 100”";
+  el("div", null, body, "What goes with it");
+  REP.text = el("textarea", null, body); REP.text.rows = 10; REP.text.readOnly = true;
+  el("div", "rep-note", body, "A GitHub issue is public, and the logs hold preset and file names. You read the issue before you submit it: take out anything you would rather not share. You need a GitHub account.");
+  var row = el("div", "rep-row", body);
+  if (window.top === window.self) {                              /* the panel popped out into its own window: a link opens */
+    REP.link = el("a", null, row, "Open GitHub issue ↗"); REP.link.target = "_blank"; REP.link.rel = "noopener"; REP.link.href = ISSUES;
+    ["pointerdown", "keydown", "focus"].forEach(function (ev) { REP.link.addEventListener(ev, function () { REP.link.href = repUrl(); }); });
+    REP.what.addEventListener("input", function () { REP.link.href = repUrl(); });
+  } else {                                                       /* framed by the manager, which does not let this panel open other sites */
+    var link = el("button", null, row, "Copy issue link");
+    link.addEventListener("click", function () { copyText(repUrl(), link); });
+    el("div", "rep-note", body, "This panel cannot open other sites. Copy the link and paste it into a new browser tab, or press “Pop out ↗” at the top of the panel and use Report bug there.");
+  }
+  var all = el("button", null, row, "Copy full report");
+  all.addEventListener("click", function () { copyText(repFull(), all); });
+  el("div", "rep-note", body, "The issue link carries the newest lines only. If more is asked for, use Copy full report and paste it into the issue.");
+}
+
 /* ---- import Serum 2 presets ------------------------------------------------
  * The preset browser's Import button. Presets (.SerumPreset, Serum 1's .fxp, .vital), packs (.SerumPack, .vitalbank) or a folder of either are converted in the browser by the
  * same Python the desktop converter is (Pyodide, in a worker; the bundle of its files is read from the module's folder on the Move), then
@@ -1951,10 +2166,20 @@ var MOVE_BUNDLE = "/data/UserData/schwung/modules/sound_generators/tinyhouse/imp
 var PRESET_ROOT = "/data/UserData/schwung/presets/tinyhouse";
 var IMP = { box: null, presets: [], wavs: [], tables: [], smps: [], bankTouched: false, busy: false, worker: null, ready: null, rpc: {}, seq: 0, bankEl: null, sumEl: null, goEl: null, statEl: null, bodyEl: null };
 
+var WORKER_LIMIT_S = 600;          /* one call to the converter that takes longer than this is taken as stuck */
+/* Stop the converter and fail what waits for it. The next import starts a fresh one, so nothing of a broken run is carried into it. */
+function impKill(why) {
+  if (IMP.worker) { IMP.worker.terminate(); IMP.worker = null; }
+  IMP.ready = null;
+  var waiting = IMP.rpc; IMP.rpc = {};
+  Object.keys(waiting).forEach(function (id) { clearTimeout(waiting[id].timer); waiting[id].reject(new Error(why)); });
+}
 function impCall(cmd, data, transfer, onProgress) {
   return new Promise(function (resolve, reject) {
+    if (!IMP.worker) { reject(new Error("The converter stopped.")); return; }
     var id = ++IMP.seq;
-    IMP.rpc[id] = { resolve: resolve, reject: reject, onProgress: onProgress };
+    var timer = setTimeout(function () { impKill("The converter gave no answer for " + Math.round(WORKER_LIMIT_S / 60) + " minutes (" + cmd + ")."); }, WORKER_LIMIT_S * 1000);
+    IMP.rpc[id] = { resolve: resolve, reject: reject, onProgress: onProgress, timer: timer };
     var msg = { id: id, cmd: cmd };
     for (var k in data) msg[k] = data[k];
     IMP.worker.postMessage(msg, transfer || []);
@@ -1963,8 +2188,8 @@ function impCall(cmd, data, transfer, onProgress) {
 function impStart(onProgress) {
   if (IMP.ready) return IMP.ready;
   IMP.ready = (async function () {
-    var r = await fetch("import_bundle.zip").catch(function () { return { ok: false }; });      /* beside this page: the module's folder */
-    if (!r.ok) r = await fetch("/files/download?path=" + encodeURIComponent(MOVE_BUNDLE));
+    var r = await tfetch("import_bundle.zip", {}, 120).catch(function () { return { ok: false }; });      /* beside this page: the module's folder */
+    if (!r.ok) r = await tfetch("/files/download?path=" + encodeURIComponent(MOVE_BUNDLE), {}, 120);
     if (!r.ok) throw new Error("The converter bundle is not on the Move (" + MOVE_BUNDLE.split("/").pop() + "). Install the latest TinyHouse module.");
     var bundle = await r.arrayBuffer();
     var src = document.getElementById("impworker").textContent;
@@ -1974,9 +2199,10 @@ function impStart(onProgress) {
       if (!c) return;
       if (m.progress !== undefined) { if (c.onProgress) c.onProgress(m.progress); return; }
       delete IMP.rpc[m.id];
+      clearTimeout(c.timer);
       if (m.ok) c.resolve(m.result); else c.reject(new Error(m.error));
     };
-    IMP.worker.onerror = function () { Object.keys(IMP.rpc).forEach(function (id) { IMP.rpc[id].reject(new Error("The converter stopped.")); delete IMP.rpc[id]; }); };
+    IMP.worker.onerror = function (e) { thLog("the converter stopped: " + (e && e.message || "no reason given")); impKill("The converter stopped."); };
     await impCall("init", { base: PYO, bundle: bundle }, [bundle], onProgress);
   })();
   IMP.ready.catch(function () { IMP.ready = null; if (IMP.worker) { IMP.worker.terminate(); IMP.worker = null; } });
@@ -1986,13 +2212,13 @@ function impStart(onProgress) {
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 async function readBuf(file) {
   if (file && file.pack) return impCall("packget", { path: file.pack });       /* a file that came inside a pack, held by the converter */
-  if (file && typeof file.getFile === "function") file = await file.getFile();       /* a remembered folder's entries are handles, opened only when read */
-  return new Promise(function (res, rej) {
+  if (file && typeof file.getFile === "function") file = await within(file.getFile(), 120, "Opening a file");       /* a remembered folder's entries are handles, opened only when read */
+  return within(new Promise(function (res, rej) {
     var fr = new FileReader();
     fr.onload = function () { res(fr.result); };
     fr.onerror = function () { rej(new Error("Could not read " + file.name)); };
     fr.readAsArrayBuffer(file);
-  });
+  }), 120, "Reading " + file.name);
 }
 function cleanRel(p) { return String(p).replace(/\\/g, "/").split("/").filter(function (x) { return x && x !== "." && x !== ".."; }).join("/"); }
 function cleanBank(s) {
@@ -2291,10 +2517,12 @@ var madeDirs = {};
 async function mkdirRemote(parent, name) {
   var key = parent + "/" + name;
   if (madeDirs[key]) return;
-  var fd = new FormData();
-  fd.append("csrf_token", csrf()); fd.append("path", parent); fd.append("name", name);
-  var r = await fetch("/files/mkdir", { method: "POST", body: fd, credentials: "same-origin", headers: { "X-CSRF-Token": csrf() } });
-  if (!r.ok) throw new Error("mkdir " + key + " failed (" + r.status + ")");
+  await tryRemote("mkdir " + name, async function () {
+    var fd = new FormData();
+    fd.append("csrf_token", csrf()); fd.append("path", parent); fd.append("name", name);
+    var r = await tfetch("/files/mkdir", { method: "POST", body: fd, headers: { "X-CSRF-Token": csrf() } }, 30);
+    if (!r.ok) throw new Error("mkdir " + key + " failed (" + r.status + ")");
+  });
   madeDirs[key] = 1;
 }
 async function ensurePath(base, rel) {
@@ -2306,20 +2534,15 @@ async function uploadRemote(dir, name, blob) {
   var fd = new FormData();
   fd.append("csrf_token", csrf()); fd.append("path", dir);
   fd.append("file", blob, name);
-  var r = await fetch("/files/upload", { method: "POST", body: fd, credentials: "same-origin", headers: { "X-CSRF-Token": csrf() } });
+  var r = await tfetch("/files/upload", { method: "POST", body: fd, headers: { "X-CSRF-Token": csrf() } }, 30 + Math.ceil(blob.size / 50000));     /* allows for 50 KB/s */
   if (!r.ok) throw new Error("upload " + name + " failed (" + r.status + ")");
 }
 /* The manager keeps an upload in memory up to a limit and writes a bigger one to the Move's temp folder, which is on the system partition and
  * nearly full: a big sample set then never arrives (the connection is cut: "Failed to fetch"). So a file over PART_BYTES goes up in pieces
- * named <file>.part0002of0010, which the module puts back together when it rescans (src/dsp/partjoin.h). Every upload is tried up to three times. */
+ * named <file>.part0002of0010, which the module puts back together when it rescans (src/dsp/partjoin.h). Every upload is tried again if it fails (tryRemote). */
 var PART_BYTES = 6 * 1024 * 1024;
 async function uploadRetry(dir, name, blob) {
-  var err = null;
-  for (var attempt = 0; attempt < 3; attempt++) {
-    try { await uploadRemote(dir, name, blob); return; }
-    catch (e) { err = e; await sleep(500 * (attempt + 1)); }
-  }
-  throw err;
+  await tryRemote("upload " + name, function () { return uploadRemote(dir, name, blob); });
 }
 function pad4(n) { return ("0000" + n).slice(-4); }
 async function uploadBig(dir, name, bytes, onPart) {
@@ -2337,13 +2560,13 @@ async function uploadBig(dir, name, bytes, onPart) {
 async function sameOnMove(path, bytes) {
   try {
     var url = "/files/download?path=" + encodeURIComponent(path), len = bytes.byteLength;
-    var h = await fetch(url, { method: "HEAD", credentials: "same-origin" });
+    var h = await tfetch(url, { method: "HEAD" }, 30);
     if (!h.ok || Number(h.headers.get("Content-Length")) !== len) return false;
     var n = Math.min(65536, len), spans = [[0, n]];
     if (len > 3 * n) { spans.push([Math.floor(len / 2 - n / 2), Math.floor(len / 2 - n / 2) + n]); spans.push([len - n, len]); }
     for (var i = 0; i < spans.length; i++) {
       var a = spans[i][0], b = spans[i][1];
-      var r = await fetch(url, { credentials: "same-origin", headers: { "Range": "bytes=" + a + "-" + (b - 1) } });
+      var r = await tfetch(url, { headers: { "Range": "bytes=" + a + "-" + (b - 1) } }, 30);
       if (r.status !== 206) { if (r.body && r.body.cancel) r.body.cancel(); return false; }
       var got = new Uint8Array(await r.arrayBuffer());
       if (got.length !== b - a) return false;
@@ -2357,7 +2580,7 @@ async function sameOnMove(path, bytes) {
 async function deleteRemote(path) {
   var fd = new FormData();
   fd.append("csrf_token", csrf()); fd.append("path", path);
-  return fetch("/files/delete", { method: "POST", body: fd, credentials: "same-origin", headers: { "X-CSRF-Token": csrf() } });
+  return tfetch("/files/delete", { method: "POST", body: fd, headers: { "X-CSRF-Token": csrf() } }, 120);
 }
 /* The page runs in a frame that may not allow alert() / confirm() (they then do nothing, silently), so the button itself asks: the first click arms it, the second deletes. */
 var delBtn = null, delArmed = "", delTimer = 0;
@@ -2381,7 +2604,7 @@ async function foldersStillUsed(name) {
   for (var i = 0; i < jobs.length; i += 8) {
     await Promise.all(jobs.slice(i, i + 8).map(async function (j) {
       try {
-        var r = await fetch("/files/download?path=" + encodeURIComponent(j.path), { credentials: "same-origin" });
+        var r = await tfetch("/files/download?path=" + encodeURIComponent(j.path), {}, 30);
         if (!r.ok) { unread++; return; }
         var t = await r.text();
         ["Wavetables", "Samples"].forEach(function (k) { if (t.indexOf(need[k]) >= 0) { used[k] = 1; who[k] = who[k] || j.bank; } });
@@ -2417,11 +2640,12 @@ async function deleteBank() {
       if (why) { keptNote.push(more[i] + (why === true ? "" : " (" + why + ")")); continue; }
       try { await deleteRemote("/data/UserData/UserLibrary/" + more[i] + "/" + name); } catch (e) {}   /* a bank without them: the manager says no, which is fine */
     }
+    madeDirs = {};          /* the folders just deleted have to be made again by a later import */
     send("rescan", 1);
     for (var t = 0; t < 10; t++) {
       await sleep(t ? 700 : 1200);
       try {
-        var v = await schwungRemote.getParam(KP + "preset_list");
+        var v = await within(schwungRemote.getParam(KP + "preset_list"), 5, "Reading the preset list");
         if (v) { var d = JSON.parse(v); if (d && d.b && !d.b.some(function (b) { return b.n === name; })) { EXTRA.preset_list(v); break; } }
       } catch (e) {}
     }
@@ -2555,7 +2779,10 @@ function underLib(rel, lib, fallback) {
 
 /* ---- the run ---- */
 function impStatus(text, pct) {
-  IMP.statEl.textContent = (IMP.groupLabel || "") + text;
+  var full = (IMP.groupLabel || "") + text;
+  IMP.statEl.textContent = full;
+  if (full !== IMP.lastStatus) { IMP.lastStatus = full; thLog(full, true); }
+  impBeat();
   IMP.barEl.style.width = (pct === undefined ? 0 : Math.max(0, Math.min(100, pct))) + "%";
   IMP.barWrap.style.display = pct === undefined ? "none" : "block";
 }
@@ -2588,7 +2815,7 @@ function askFolder(lackT, lackS) {
     inp.type = "file"; inp.style.display = "none"; inp.setAttribute("webkitdirectory", ""); inp.setAttribute("directory", "");
     inp.addEventListener("change", function () { addAny(pickList(inp)); inp.value = ""; });
     var pick = el("button", "imp-b", row, "Choose folder…"), skip = el("button", "imp-b", row, "Import without them");
-    function done() { IMP.afterAdd = null; if (box.parentNode) box.parentNode.removeChild(box); resolve(); }
+    function done() { IMP.afterAdd = null; if (box.parentNode) box.parentNode.removeChild(box); IMP.asking = false; impBeat(); resolve(); }
     IMP.afterAdd = done;
     skip.addEventListener("click", done);
     pick.addEventListener("click", async function () {
@@ -2600,6 +2827,7 @@ function askFolder(lackT, lackS) {
       } catch (e) { if (!(e && e.name === "AbortError")) inp.click(); }
     });
     impStatus("Waiting for your Serum 2 folder…", 10);
+    IMP.asking = true;
   });
 }
 
@@ -2617,6 +2845,8 @@ function importGroups() {
 async function runImport() {
   if (IMP.busy) return;
   IMP.busy = true; IMP.goEl.disabled = true;
+  madeDirs = {};                               /* a folder made earlier may have been deleted since */
+  IMP.asking = false; IMP.lastStatus = ""; impWatch(true);
   var groups = importGroups(), reps = [], stopped = "";
   for (var g = 0; g < groups.length && !stopped; g++) {
     IMP.groupLabel = groups.length > 1 ? "“" + groups[g].bank + "” (" + (g + 1) + " of " + groups.length + "): " : "";
@@ -2624,7 +2854,9 @@ async function runImport() {
     catch (e) { stopped = (groups.length > 1 ? "“" + groups[g].bank + "”: " : "") + e.message; }
   }
   IMP.groupLabel = "";
-  if (!reps.length) impStatus("Import stopped: " + stopped);
+  impWatch(false);
+  if (stopped) { thLog("import stopped: " + stopped); impKill("The import stopped."); send("rescan", 1); }     /* what did arrive is listed */
+  if (!reps.length) impStatus("Import stopped: " + stopped + " (Report bug, above, sends the log.)");
   else if (reps.length === 1 && !stopped) { var r = reps[0]; IMP.same = r.same; IMP.waiting = r.waiting; impReport(r.bank, r.list, r.sent, r.failed, r.landed, r.existed); }
   else {                                                         /* several banks: each one's report, one after another */
     var body = IMP.bodyEl; body.textContent = "";
@@ -2644,6 +2876,7 @@ async function importInto(bank, presets) {
     impStatus("Starting the converter…", 0);
     await impStart(function (t) { impStatus(t, 0); });
     await impCall("reset", {});
+    thLog("import into “" + bank + "”: " + presets.length + " preset files, " + (IMP.wavs.length + IMP.tables.length) + " wavetable files and " + IMP.smps.length + " sample files chosen");
     impStatus("Reading presets…", 2);
     var batch = [], size = 0, queue = presets.slice();
     for (var i = 0; i < queue.length; i++) {
@@ -2666,6 +2899,7 @@ async function importInto(bank, presets) {
       for (var j = 0; j < list.length; j += 6) {
         var part = list.slice(j, j + 6);
         impStatus(label + " " + Math.min(j + 6, list.length) + " of " + list.length, from + (to - from) * j / list.length);
+        thLog("converting: " + part.join(" | "));
         var r = JSON.parse(await impCall("convert", { bank: bank, only: part }));
         r.presets.forEach(function (p) { results[p.file] = p; });
         for (var k in r.files) files[k] = r.files[k];
@@ -2723,9 +2957,9 @@ async function importInto(bank, presets) {
         impStatus("Decoding samples… " + (ji + 1) + " of " + jobs.length, 56 + 12 * ji / jobs.length);
         if (!jf) continue;
         try {
-          await putRaw(jb.root + jb.rel + ".dec", await decodeAudio(jf.file));
+          await putRaw(jb.root + jb.rel + ".dec", await within(decodeAudio(jf.file), 120, "Decoding"));
           if (jb.key) gotSmp[jb.key] = 1;
-        } catch (e) { failed.push("sample " + jb.rel + " could not be decoded (" + e.message + ")"); }
+        } catch (e) { failed.push("sample " + jb.rel + " could not be decoded (" + e.message + ")"); thLog("sample " + jb.rel + " not decoded: " + e.message); }
       }
       var redoS = Object.keys(results).filter(function (n) { return results[n].samples.some(function (s) { return results[n].missing_samples.indexOf(s.rel) >= 0 && gotSmp[s.kind + "|" + s.rel]; }); });
       await convertSome(redoS, 68, 72, "Converting with samples");
@@ -2734,13 +2968,18 @@ async function importInto(bank, presets) {
 
     var list = Object.keys(results).map(function (n) { return results[n]; });
     var sendable = list.filter(function (p) { return p.json; });       /* every preset that converts: what it misses now, later updates improve on the Move */
+    list.forEach(function (p) { if (!p.json) thLog("not converted: " + p.name + ": " + (p.error || "no reason given")); });
     var wtPaths = Object.keys(files), smPaths = Object.keys(smpFiles);
-    var total = sendable.length + wtPaths.length + smPaths.length, done = 0;
+    var total = sendable.length + wtPaths.length + smPaths.length, done = 0, stalls = 0;
     IMP.same = 0;
     impStatus("Sending to the Move…", 70);
     var bankDir = await ensurePath(PRESET_ROOT, bank);
     async function step(label, fn) {
-      try { await fn(); } catch (e) { failed.push(label + " (" + e.message + ")"); }
+      try { await fn(); stalls = 0; }
+      catch (e) {
+        failed.push(label + " (" + e.message + ")"); thLog("not sent: " + label + " (" + e.message + ")");
+        if ((e.timedOut || e.gone) && ++stalls >= 2) throw new Error("the Move stopped answering. Check the Wi-Fi and import again.");
+      }
       done++;
       impStatus("Sending to the Move… " + done + " of " + total, 70 + 25 * done / Math.max(total, 1));
     }
@@ -2779,14 +3018,24 @@ async function importInto(bank, presets) {
       if (!(await sameOnMove(mp, kb))) await uploadBig(dir, name, kb, function () {});
       kept[mp] = 1;
     }
+    /* A record kept from an earlier conversion of this preset (<bank>/_deps/<original>.deps) does not describe the one being sent now, and the next
+     * update would be judged against it: it is removed, so that update converts the preset again in full. */
+    async function dropRecord(original) {
+      var path = original.replace(/\/([^\/]+)$/, "/_deps/$1.deps");
+      if (path === original) return;
+      try {
+        var h = await tfetch("/files/download?path=" + encodeURIComponent(path), { method: "HEAD" }, 30);
+        if (h.ok && !(await deleteRemote(path)).ok) thLog("old record not removed: " + path);
+      } catch (e) { thLog("old record not removed: " + path + " (" + e.message + ")"); }
+    }
     for (var s2 = 0; s2 < sendable.length; s2++) {
       var p = sendable[s2];
       await step(p.name, (function (p) { return async function () {
         var js = p.json;
         if (p.source) {
+          await dropRecord(p.source[0]);
           try {
             for (var a = 0; a < (p.aux || []).length; a++) await keepOnMove(p.aux[a]);
-            if (p.deps) await keepOnMove(p.deps);          /* its path through the converter (conv_deps.py): an update converts it again only if that changed */
             await keepOnMove(p.source);
           } catch (e) {
             var doc = JSON.parse(js); delete doc.src; js = JSON.stringify(doc) + "\n";
@@ -2808,10 +3057,8 @@ async function importInto(bank, presets) {
         var conv = "";
         sendable.forEach(function (p) { try { conv = conv || JSON.parse(p.json).conv || ""; } catch (e) {} });
         var srcDir = (leftOut[0] || sentSrc[0]).source[0].replace(/\/[^\/]*$/, ""), wPath = srcDir + "/waiting.json", waiting = { presets: {} };
-        try {
-          var wr = await fetch("/files/download?path=" + encodeURIComponent(wPath), { credentials: "same-origin" });
-          if (wr.ok) { var wj = await wr.json(); if (wj && wj.presets) waiting = wj; }
-        } catch (e) {}
+        var wr = await tfetch("/files/download?path=" + encodeURIComponent(wPath), {}, 30);     /* no answer: the list is left as it is, not replaced */
+        if (wr.ok) { try { var wj = await wr.json(); if (wj && wj.presets) waiting = wj; } catch (e) {} }
         var before = JSON.stringify(waiting), nWait = 0;
         sentSrc.forEach(function (p) { delete waiting.presets[p.source[0].split("/").pop()]; });
         for (var lo = 0; lo < leftOut.length; lo++) {
@@ -2837,12 +3084,13 @@ async function importInto(bank, presets) {
     for (var t = 0; t < 12 && !landed; t++) {
       await sleep(t ? 700 : 1500);
       try {
-        var v = await schwungRemote.getParam(KP + "preset_list");
+        var v = await within(schwungRemote.getParam(KP + "preset_list"), 5, "Reading the preset list");
         if (v) { EXTRA.preset_list(v); landed = PS.banks.some(function (b) { return b.n === bank && b.p.length >= Object.keys(sent).length; }); }
       } catch (e) {}
     }
     var vb = PS.banks.findIndex(function (b) { return b.n === bank; });
     if (vb >= 0) PS.viewBank = vb;
+    thLog("done “" + bank + "”: " + Object.keys(sent).length + " of " + list.length + " presets sent, " + failed.length + " upload problems" + (landed ? "" : ", not listed by the Move yet"));
     return { bank: bank, list: list, sent: sent, failed: failed, landed: landed, existed: had.indexOf(bank) >= 0, same: IMP.same, waiting: IMP.waiting };
   }
 }
@@ -2991,10 +3239,11 @@ function buildImport() {
   IMP.box = document.getElementById("imp");
   var head = el("div", "imp-head", IMP.box);
   el("span", null, head, "Import presets");
+  var bug = el("button", "bug", head, "Report bug"); bug.addEventListener("click", openReport);
   var x = el("button", "x", head, "✕"); x.title = "Close (Esc)";
   x.addEventListener("click", function () { openImport(false); });
   IMP.bodyEl = el("div", "imp-body", IMP.box);
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && IMP.box.classList.contains("on")) openImport(false); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && IMP.box.classList.contains("on") && !REP.box.classList.contains("on")) openImport(false); });
 }
 
 /* ---------------------------------------------------------------- demo mode */
@@ -3445,6 +3694,7 @@ function start(cp) {
   cp.forEach(function (c) { if (c && c.key) META[c.key] = c; });
   buildBrowser();
   buildImport();
+  buildReport();
   buildOsc();
   buildTabs();
   buildPickers(cp);

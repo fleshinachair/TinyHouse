@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.23
+
+**Serum 1 presets: a silent kind fixed, and two more filter models stand in for the ones the engine lacks.** Restart the Move after updating. Serum 2 and Vital presets are unchanged. Serum 1 presets you imported earlier are converted again in the background.
+
+- **Presets that played almost silent now play.** A Serum 1 preset whose filter is a comb, flanger or phaser model the engine does not have (Combs, Comb2 and others) used a 24 dB low-pass instead, and read the comb's pitch as its cutoff. That could take the sound out almost completely: BRASS Humble Style was 57 dB quieter than in Serum. The nearest comb model is used now, and the import report says so. Against Serum 2 playing the original model, Humble Style went from 59 dB under to 13 dB under, and its spectrum is closer too.
+- **Comb and phaser Filter FX are carried as the nearest model.** A Serum 1 Filter FX in a model the engine has no stage for was left out. The nearest comb or phaser model is used now and the report says which one (close, not exact). In a test bank, 13 of the 14 presets this changed moved closer to Serum 2. Allpasses is still left out.
+- **Fewer false gaps in the report.** Serum 1 routes into the four extra parameters past its published list are LFO Bus 1 to 4 in Serum 2. A Serum 1 preset has no LFO point tied to a bus, so these routes should move nothing, and the report no longer lists them as not carried (about 25 of 271 presets in one pack). I could check this in Serum 2 but not in Serum 1 itself.
+- **A table Serum 1 kept elsewhere is found.** Serum 1's "Analog Noise/J106 HP.wav" is a sample in Serum 2's Samples folder. The Remote UI now finds it there by its file name, when only one file has that name.
+
 ## 0.9.22
 
 **Importing is faster, shows when it is stuck, and has a Report bug button.** Restart the Move after updating. Presets and sound are unchanged, and nothing is converted again after this update.

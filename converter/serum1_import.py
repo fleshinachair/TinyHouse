@@ -74,6 +74,7 @@ DIST_MODES = {"SoftClip": "kSoftClip", "HardClip": "kHardClip", "Diode 1": "kDio
               "X-Shaper (Asym)": "kXShaperAsym", "Sine Shaper": "kSineShaper", "Stomp Box": "kStompBox", "Tape Sat.": "kTapeSat"}       # Tube is Serum 2's unwritten default
 
 # Serum 1 matrix sources -> Serum 2's source numbers (the chaos generators ride on Serum 2's LFO 9 and 10)
+LFO_BUS_FIRST = 299                      # the first matrix destination past Serum 1's 299 parameters (s1reader.serum_params)
 SOURCES = {1: 1, 2: 2, 3: 3, 4: 4, **{5 + i: 6 + i for i in range(8)}, 13: 16, 14: 17, 15: 18, 16: 19, 17: 14, 18: 15, 19: 20, 20: 21, 21: 22, 22: 23, 23: 24,
            **{24 + i: 25 + i for i in range(4)}, 28: 33, 29: 34, 30: 35, 31: 36, 32: 37, 33: 38}
 
@@ -493,6 +494,9 @@ def tree_from_patch(patch, name: str | None = None, embedded=(None, None, None))
             notes.append(f"Modulation from {m.source_name or m.source} into {label}: source not carried")
             continue
         if dest is None:
+            if LFO_BUS_FIRST <= m.dest < LFO_BUS_FIRST + 4:      # Serum 2 names Serum 1's four parameters past the table "LFO Bus 1-4" (BA - Feel It loaded in Serum 2); a bus moves only
+                notes.append(f"Modulation into LFO Bus {m.dest - LFO_BUS_FIRST + 1}: no LFO point is tied to a bus in a Serum 1 preset, so it moves nothing")      # the LFO points tied to it
+                continue
             notes.append(f"Modulation into {label}: destination not carried")
             continue
         mtype, mid, par = dest

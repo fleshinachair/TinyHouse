@@ -481,6 +481,15 @@ def tree_from_patch(patch, name: str | None = None, embedded=(None, None, None))
     # Serum 1 presets take it: Serum 2 and Vital presets, and their saved conversion records, are untouched. The notes say which model it was.
     rack, swaps = fxmap.filter_fx_fallback(rack, {k for k, v in fxmap.FX_MODEL_FALLBACK.items() if v in fxmap.FX_COMB_MODELS} | {"Allpasses"})
     notes += swaps
+    # The same for a voice filter that is a comb / flanger / phaser model the engine has no type for: its Freq is a comb's pitch, not a cutoff, and the low-pass the converter
+    # falls back to read it as one (BRASS Humble Style: a 24 dB low-pass near 100 Hz, 57 dB under Serum). Scored against Serum 2 playing the original model: -59 -> -13 dB.
+    import deephouse2move as d2m
+    vf = t["VoiceFilter0"]["plainParams"]
+    vty, vto = vf.get("kParamType"), fxmap.FX_MODEL_FALLBACK.get(vf.get("kParamType"))
+    if (vf.get("kParamEnable") and vty not in d2m.FILTER_MAP and vto in fxmap.FX_COMB_MODELS       # one the converter already has a measured filter for (FILTER_MODELS) is left to it
+            and d2m.filter_model_key(vty, vf.get("kParamVar")) not in d2m.FILTER_MODELS):
+        vf["kParamType"] = vto
+        notes.append(f"Filter model {vty} not carried as such: {vto} used (close, not exact)")
     t["FXRack0"] = {"FX": rack}
     # the matrix
     k = 0

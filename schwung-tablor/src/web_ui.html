@@ -2790,6 +2790,14 @@ function findWavs(refs) {
   var all = IMP.wavs.concat(IMP.tables), found = {};
   var byName = {};
   all.forEach(function (w) { var n = w.rel.split("/").pop().toLowerCase(); (byName[n] = byName[n] || []).push(w); });
+  /* A table that Serum 1 kept in a folder Serum 2 no longer has (Serum 1's "Analog Noise/J106 HP.wav" is Serum 2's Samples/Factory Non-Tonal/Noises/Analog/J106 HP.wav) is
+   * found among the sample files by its name, when exactly one .wav of that name was picked (the same file picked twice counts once). */
+  var smpByName = {};
+  IMP.smps.forEach(function (s) {
+    if (s.imp || !/\.wav$/i.test(s.rel)) return;
+    var n = s.rel.split("/").pop().toLowerCase(), k = s.rel.toLowerCase();
+    (smpByName[n] = smpByName[n] || {})[k] = s;
+  });
   refs.forEach(function (ref) {
     var r = ref.toLowerCase(), hit = null;
     for (var i = 0; i < all.length && !hit; i++) {
@@ -2797,6 +2805,7 @@ function findWavs(refs) {
       if (p === r || p.slice(-(r.length + 1)) === "/" + r || p.slice(-(r.length + 12)) === "/s2 tables/" + r) hit = all[i];
     }
     if (!hit) { var c = byName[r.split("/").pop()]; if (c && c.length === 1) hit = c[0]; }
+    if (!hit) { var m = smpByName[r.split("/").pop()], ks = m ? Object.keys(m) : []; if (ks.length === 1) hit = m[ks[0]]; }
     if (hit) found[ref] = hit;
   });
   return found;

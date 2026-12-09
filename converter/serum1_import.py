@@ -29,6 +29,8 @@ import struct
 import zlib
 from pathlib import Path
 
+import fxmap
+
 from s1reader import serum1 as S1
 from s1reader import serum_tables as ST
 from s1reader.serum_params import PARAMS, denormalise
@@ -474,6 +476,10 @@ def tree_from_patch(patch, name: str | None = None, embedded=(None, None, None))
         ty, key = FX_TYPE[fx_name]
         where[fx_name] = len(rack)
         rack.append({"type": ty, key: {"plainParams": {k: v for k, v in _fx(patch, fx_name, notes).items() if v is not None}}})
+    # A Filter FX model the engine has no stage for is swapped for the nearest one it has (the comb / flanger / phaser family; Allpasses is left out as flat), here, so only
+    # Serum 1 presets take it: Serum 2 and Vital presets, and their saved conversion records, are untouched. The notes say which model it was.
+    rack, swaps = fxmap.filter_fx_fallback(rack, {k for k, v in fxmap.FX_MODEL_FALLBACK.items() if v in fxmap.FX_COMB_MODELS} | {"Allpasses"})
+    notes += swaps
     t["FXRack0"] = {"FX": rack}
     # the matrix
     k = 0

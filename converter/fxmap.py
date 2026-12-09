@@ -625,17 +625,20 @@ FX_MODEL_FALLBACK = {"Combs": "CombP", "Comb2": "CombP", "CombH6P": "CombP", "Co
                      "Scream3LP": "Diffuser", "Reverb1": "Diffuser", "HEQ6": "Diffuser"}
 
 
-def filter_fx_fallback(nodes: list[dict]) -> tuple[list[dict], list[str]]:
-    """Swap each unsupported Filter FX model (main rack, outside a Split branch) for FX_MODEL_FALLBACK's choice; the notes say which ones."""
+def filter_fx_fallback(nodes: list[dict], only: set | None = None) -> tuple[list[dict], list[str]]:
+    """Swap each unsupported Filter FX model (main rack, outside a Split branch) for FX_MODEL_FALLBACK's choice (only the models in `only`, if given); the notes say which ones,
+    in words the import report lists as "not carried"."""
     inside = branch_nodes(nodes)
     out, notes = [], []
     known = set(FX_FILTER_LP) | set(FX_FILTER_HP) | set(FX_COMB_MODELS) | set(FX_FLAT_MODELS) | set(fx_models().keys())
     for i, n in enumerate(nodes):
         ty = str(plain(n).get("kParamType", "default")) if kind_of(n) == "Filter" else "default"
-        if kind_of(n) == "Filter" and enabled(n) and i not in inside and ty != "default" and ty not in known and ty in FX_MODEL_FALLBACK:
+        if kind_of(n) == "Filter" and enabled(n) and i not in inside and ty != "default" and ty not in known and ty in FX_MODEL_FALLBACK and (only is None or ty in only):
+            to = FX_MODEL_FALLBACK[ty]
             n = copy.deepcopy(n)
-            n["FXFilter"]["plainParams"]["kParamType"] = FX_MODEL_FALLBACK[ty]
-            notes.append(f"Filter FX model {ty} approximated by {FX_MODEL_FALLBACK[ty]}" + (" (left out as flat)" if FX_MODEL_FALLBACK[ty] in FX_FLAT_MODELS else ""))
+            n["FXFilter"]["plainParams"]["kParamType"] = to
+            notes.append(f"Filter FX model {ty} not carried (left out: the engine has no stage for it)" if to in FX_FLAT_MODELS
+                         else f"Filter FX model {ty} not carried as such: {to} used (close, not exact)")
         out.append(n)
     return out, notes
 

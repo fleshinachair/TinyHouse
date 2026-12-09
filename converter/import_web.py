@@ -405,7 +405,13 @@ def convert_one_serum1(p: Path, name: str, subdir: str, tables_dir: Path | None,
                 gaps, miss = _plain(m["critical"], m["notes"], m["fx"])
                 rule = [("Reverb" if x.startswith("Reverb") else "Width") + " set from Serum's settings by a general rule (not matched by ear)" for x in m["notes"] if x.startswith(("Reverb carried by rule", "Width carried by rule"))]
                 rule += ["Volume set by a general rule, not matched to Serum: adjust by ear" for x in m["notes"] if x.startswith("Volume set by a general rule")]
-                miss += [x for x in s1_notes if "not carried" in x]
+                swapped = not any(x.startswith("Filter FX not carried") for x in miss)      # a Filter FX swapped for the nearest model, but left out after all (its routes): said once, as not carried
+                if not swapped:                                                             # ... and under the model it had in Serum, not the stand-in
+                    for x in s1_notes:
+                        mm = re.match(r"Filter FX model (\w+) not carried", x)
+                        if mm and mm.group(1) in s1.fxmap.FX_MODEL_FALLBACK:
+                            miss = [y.replace("Filter model " + s1.fxmap.FX_MODEL_FALLBACK[mm.group(1)], "Filter model " + mm.group(1)) for y in miss]
+                miss += [x for x in s1_notes if "not carried" in x and (swapped or not x.startswith("Filter FX model"))]
                 rule += [x for x in s1_notes if "not carried" not in x]
                 r.update(tier=m["tier"], gaps=gaps, approx=_list(m["approx"]) + rule, not_carried=miss,
                          missing_tables=_list(m["missing_tables"]), fx=sorted(set(m["fx"])))
